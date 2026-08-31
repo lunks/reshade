@@ -1,0 +1,37 @@
+name: verify minimal fix
+
+on:
+  push:
+    branches:
+      - 'ci/**'
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Build ReShade (32-bit)
+        run: msbuild ReShade.sln /p:Configuration=Release /p:Platform=32-bit
+
+      - name: Build ReShade (64-bit)
+        run: msbuild ReShade.sln /p:Configuration=Release /p:Platform=64-bit
