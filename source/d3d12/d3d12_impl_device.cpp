@@ -2324,17 +2324,31 @@ void D3D12DescriptorHeap::initialize_descriptor_base_handle(size_t heap_index)
 #if RESHADE_ADDON >= 2
 D3D12_CPU_DESCRIPTOR_HANDLE reshade::d3d12::device_impl::convert_to_original_cpu_descriptor_handle(D3D12_CPU_DESCRIPTOR_HANDLE handle) const
 {
-	uint64_t converted_handle = 0;
-	convert_internal_cpu_descriptor_handle(handle.ptr,
-		[this](size_t heap_index, descriptor_heap_handle_info &out_heap) {
-			// The heap index is used to index '_descriptor_heaps' without any bounds check
-			assert(heap_index < _descriptor_heaps.size() && _descriptor_heaps[heap_index] != nullptr);
-			const D3D12DescriptorHeap *const heap = _descriptor_heaps[heap_index];
-			out_heap = { heap->_internal_base_cpu_handle.ptr, heap->_orig_base_cpu_handle.ptr, heap->_descriptor_handle_size, heap->_descriptor_heap_size };
-			return true;
-		}, &converted_handle);
+	if (!try_convert_to_original_cpu_descriptor_handle(&handle))
+	{
+		// Reaching this with a handle that was created through the ReShade device proxy is a bug, but a handle from somewhere else is expected on the 'ID3D12DeviceExt' hooks (see "d3d12_extensions.cpp")
+		assert(false);
+	}
 
-	return { static_cast<SIZE_T>(converted_handle) };
+	return handle;
+}
+bool reshade::d3d12::device_impl::try_convert_to_original_cpu_descriptor_handle(D3D12_CPU_DESCRIPTOR_HANDLE *handle) const
+{
+	uint64_t converted_handle = 0;
+	if (!convert_internal_cpu_descriptor_handle(handle->ptr,
+			[this](size_t heap_index, descriptor_heap_handle_info &out_heap) {
+				if (heap_index >= _descriptor_heaps.size())
+					return false;
+				const D3D12DescriptorHeap *const heap = _descriptor_heaps[heap_index];
+				if (heap == nullptr)
+					return false;
+				out_heap = { heap->_internal_base_cpu_handle.ptr, heap->_orig_base_cpu_handle.ptr, heap->_descriptor_handle_size, heap->_descriptor_heap_size };
+				return true;
+			}, &converted_handle))
+		return false;
+
+	handle->ptr = static_cast<SIZE_T>(converted_handle);
+	return true;
 }
 #endif
 
