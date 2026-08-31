@@ -7,6 +7,7 @@
 #include "d3d12_impl_command_queue.hpp"
 #include "d3d12_impl_type_convert.hpp"
 #include "d3d12_descriptor_heap.hpp"
+#include "d3d12_descriptor_handle.hpp"
 #include "d3d12_resource_call_vtable.inl"
 #include "dll_log.hpp"
 #include "dll_resources.hpp"
@@ -18,12 +19,8 @@
 
 extern bool is_windows7();
 
-#ifndef _WIN64
-// Make a bit more space for the heap index in descriptor handles, at the cost of less space for the descriptor index, due to overall limit of only 32-bit being available
-constexpr size_t heap_index_start = 24;
-#else
-constexpr size_t heap_index_start = 28;
-#endif
+// Descriptor handle encoding lives in "d3d12_descriptor_handle.hpp", so that it can be unit tested without a device
+using reshade::d3d12::heap_index_start;
 
 static auto adapter_from_device(ID3D12Device *device, DXGI_ADAPTER_DESC *adapter_desc) -> const com_ptr<IDXGIAdapter>
 {
@@ -2303,6 +2300,9 @@ void D3D12DescriptorHeap::initialize_descriptor_base_handle(size_t heap_index)
 #else
 	static_assert((D3D12_MAX_SHADER_VISIBLE_DESCRIPTOR_HEAP_SIZE_TIER_2 * 32) < (1 << heap_index_start));
 #endif
+	_descriptor_handle_size = _device->GetDescriptorHandleIncrementSize(heap_desc.Type);
+	_descriptor_heap_size = static_cast<SIZE_T>(heap_desc.NumDescriptors) * _descriptor_handle_size;
+
 	if (_device->GetDescriptorHandleIncrementSize(heap_desc.Type) < (1 << 3))
 	{
 		assert(false);
@@ -2324,10 +2324,17 @@ void D3D12DescriptorHeap::initialize_descriptor_base_handle(size_t heap_index)
 #if RESHADE_ADDON >= 2
 D3D12_CPU_DESCRIPTOR_HANDLE reshade::d3d12::device_impl::convert_to_original_cpu_descriptor_handle(D3D12_CPU_DESCRIPTOR_HANDLE handle) const
 {
-	const size_t heap_index = (handle.ptr >> heap_index_start) & 0xFFFFFFF;
-	assert(heap_index < _descriptor_heaps.size() && _descriptor_heaps[heap_index] != nullptr);
+	uint64_t converted_handle = 0;
+	convert_internal_cpu_descriptor_handle(handle.ptr,
+		[this](size_t heap_index, descriptor_heap_handle_info &out_heap) {
+			// The heap index is used to index '_descriptor_heaps' without any bounds check
+			assert(heap_index < _descriptor_heaps.size() && _descriptor_heaps[heap_index] != nullptr);
+			const D3D12DescriptorHeap *const heap = _descriptor_heaps[heap_index];
+			out_heap = { heap->_internal_base_cpu_handle.ptr, heap->_orig_base_cpu_handle.ptr, heap->_descriptor_handle_size, heap->_descriptor_heap_size };
+			return true;
+		}, &converted_handle);
 
-	return { _descriptor_heaps[heap_index]->_orig_base_cpu_handle.ptr + (handle.ptr & (((1ull << heap_index_start) - 1) ^ 0x7)) };
+	return { static_cast<SIZE_T>(converted_handle) };
 }
 #endif
 
