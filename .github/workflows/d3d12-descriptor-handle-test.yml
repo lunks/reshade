@@ -1,0 +1,93 @@
+name: d3d12 descriptor handle test
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+
+permissions: {}
+
+jobs:
+  # The descriptor handle encoding is pure integer logic, so it can be tested on any host.
+  # Built with NDEBUG, because the behavior under test is what release builds do.
+  test:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build test (GCC)
+        run: g++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -Werror -I source/d3d12 -o test-gcc tests/d3d12_descriptor_handle_test.cpp
+
+      - name: Build test (Clang)
+        run: clang++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -Werror -I source/d3d12 -o test-clang tests/d3d12_descriptor_handle_test.cpp
+
+      - name: Run test (GCC)
+        run: ./test-gcc
+
+      - name: Run test (Clang)
+        run: ./test-clang
+
+  test-msvc:
+    runs-on: windows-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build and run test (MSVC 64-bit)
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VSPATH=%%i
+          call "%VSPATH%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W4 /WX /I source\d3d12 /Fe:test64.exe tests\d3d12_descriptor_handle_test.cpp || exit /b 1
+          test64.exe || exit /b 1
+
+      - name: Build and run test (MSVC 32-bit)
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VSPATH=%%i
+          call "%VSPATH%\Common7\Tools\VsDevCmd.bat" -arch=x86 -host_arch=x64 || exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W4 /WX /I source\d3d12 /Fe:test32.exe tests\d3d12_descriptor_handle_test.cpp || exit /b 1
+          test32.exe || exit /b 1
+
+  # Make sure the change still builds as part of ReShade itself
+  build:
+    runs-on: windows-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Build ReShade (32-bit)
+        run: msbuild ReShade.sln /p:Configuration=Release /p:Platform=32-bit
+
+      - name: Build ReShade (64-bit)
+        run: msbuild ReShade.sln /p:Configuration=Release /p:Platform=64-bit
