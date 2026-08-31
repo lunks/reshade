@@ -47,6 +47,8 @@ public:
 	D3D12_CPU_DESCRIPTOR_HANDLE _orig_base_cpu_handle = { 0 };
 	D3D12_GPU_DESCRIPTOR_HANDLE _orig_base_gpu_handle = { 0 };
 	D3D12_CPU_DESCRIPTOR_HANDLE _internal_base_cpu_handle = { 0 };
+	UINT _descriptor_handle_size = 0;
+	SIZE_T _descriptor_heap_size = 0;
 
 private:
 	ID3D12Device *const _device;
